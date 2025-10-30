@@ -15,15 +15,18 @@
 (define-constant err-already-rejected (err u107))
 (define-constant err-invalid-report (err u108))
 (define-constant err-bounty-claimed (err u109))
+(define-constant err-report-expired (err u110))
 
 (define-constant report-pending u0)
 (define-constant report-verified u1)
 (define-constant report-rejected u2)
 (define-constant report-bounty-claimed u3)
+(define-constant report-expired u4)
 
 (define-constant min-bounty-amount u100000)
 (define-constant max-coordinate 90000000)
 (define-constant coordinate-precision u1000000)
+(define-constant report-expiry-blocks u144)
 
 ;; data vars
 (define-data-var next-report-id uint u1)
@@ -223,6 +226,22 @@
     )
 )
 
+(define-public (expire-report (report-id uint))
+    (let
+        (
+            (report (unwrap! (map-get? reports report-id) err-not-found))
+            (current-block burn-block-height)
+            (report-age (- current-block (get timestamp report)))
+        )
+        (asserts! (is-eq (get status report) report-pending) err-already-verified)
+        (asserts! (>= report-age report-expiry-blocks) err-invalid-report)
+        
+        (map-set reports report-id (merge report {status: report-expired}))
+        
+        (ok true)
+    )
+)
+
 (define-public (emergency-withdraw (amount uint))
     (begin
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
@@ -280,6 +299,23 @@
             u0
             (+ (* verified u10) (/ bounty-earned u100000))
         )
+    )
+)
+
+(define-read-only (is-report-expired (report-id uint))
+    (match (map-get? reports report-id)
+        report
+        (let
+            (
+                (current-block burn-block-height)
+                (report-age (- current-block (get timestamp report)))
+            )
+            (and 
+                (is-eq (get status report) report-pending)
+                (>= report-age report-expiry-blocks)
+            )
+        )
+        false
     )
 )
 
